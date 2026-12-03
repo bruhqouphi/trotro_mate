@@ -2,9 +2,11 @@ import 'dart:math' show Point;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:intl/intl.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../data/route_repository.dart';
 import '../map/route_geojson.dart';
 import '../models/trotro_route.dart';
 import '../state/route_providers.dart';
@@ -47,14 +49,29 @@ class _RouteMapScreenState extends ConsumerState<RouteMapScreen> {
   Future<void> _onStyleLoaded() async {
     final map = _map;
     if (map == null) return;
-    final routes = ref.read(routesProvider);
     final selected = ref.read(selectedRouteIdProvider);
 
-    await map.addGeoJsonSource(_routesSource, routesToGeoJson(routes));
-    await map.addGeoJsonSource(_stopsSource, stopsToGeoJson(routes));
+    // Start empty; _pushRoutes fills the sources whenever routes load.
+    await map.addGeoJsonSource(_routesSource, routesToGeoJson(const []));
+    await map.addGeoJsonSource(_stopsSource, stopsToGeoJson(const []));
     await map.addLineLayer(_routesSource, _routesLayer, _lineStyle(selected));
     await map.addCircleLayer(_stopsSource, _stopsLayer, _stopStyle(selected));
     _styleReady = true;
+    await _pushRoutes(ref.read(routesProvider).value?.routes);
+  }
+
+  /// Draws [routes] on the map, replacing what was there.
+  Future<void> _pushRoutes(List<TrotroRoute>? routes) async {
+    final map = _map;
+    if (map == null || !_styleReady || routes == null) return;
+    await map.setGeoJsonSource(_routesSource, routesToGeoJson(routes));
+    await map.setGeoJsonSource(_stopsSource, stopsToGeoJson(routes));
+
+    // A refresh can remove the selected route.
+    final selected = ref.read(selectedRouteIdProvider);
+    if (selected != null && !routes.any((r) => r.id == selected)) {
+      ref.read(selectedRouteIdProvider.notifier).select(null);
+    }
   }
 
   void _onFeatureTapped(
@@ -149,11 +166,23 @@ class _RouteMapScreenState extends ConsumerState<RouteMapScreen> {
   @override
   Widget build(BuildContext context) {
     ref.listen(selectedRouteIdProvider, (_, next) => _applySelection(next));
+    ref.listen(routesProvider, (_, next) => _pushRoutes(next.value?.routes));
     final routes = ref.watch(routesProvider);
     final selected = ref.watch(selectedRouteProvider);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Trotro Mate')),
+      appBar: AppBar(
+        title: const Text('Trotro Mate'),
+        actions: [
+          IconButton(
+            tooltip: 'Reload routes',
+            icon: const Icon(Icons.refresh),
+            onPressed: routes.isLoading
+                ? null
+                : () => ref.invalidate(routesProvider),
+          ),
+        ],
+      ),
       body: Stack(
         children: [
           MapLibreMap(
@@ -190,6 +219,7 @@ class _RouteMapScreenState extends ConsumerState<RouteMapScreen> {
                   onSelect: (id) =>
                       ref.read(selectedRouteIdProvider.notifier).select(id),
                   onStopTap: _goToStop,
+                  onRetry: () => ref.invalidate(routesProvider),
                 ),
               ],
             ),
@@ -236,17 +266,44 @@ class _BottomPanel extends StatelessWidget {
     required this.selected,
     required this.onSelect,
     required this.onStopTap,
+    required this.onRetry,
   });
 
-  final List<TrotroRoute> routes;
+  final AsyncValue<RoutesSnapshot> routes;
   final TrotroRoute? selected;
   final ValueChanged<String?> onSelect;
   final ValueChanged<Stop> onStopTap;
+  final VoidCallback onRetry;
 
   @override
   Widget build(BuildContext context) {
     final maxHeight = MediaQuery.sizeOf(context).height * 0.4;
     final route = selected;
+    final snapshot = routes.value;
+
+    final Widget content;
+    if (route != null) {
+      content = _RouteDetail(
+        route: route,
+        onBack: () => onSelect(null),
+        onStopTap: onStopTap,
+      );
+    } else if (snapshot != null) {
+      content = _RouteList(
+        snapshot: snapshot,
+        refreshing: routes.isLoading,
+        onSelect: onSelect,
+      );
+    } else if (routes.hasError) {
+      content = _Message(
+        icon: Icons.cloud_off,
+        text: "Couldn't load routes. Check your connection and try again.",
+        action: TextButton(onPressed: onRetry, child: const Text('Try again')),
+      );
+    } else {
+      content = const _Message(text: 'Loading routes…', loading: true);
+    }
+
     return Material(
       elevation: 8,
       color: Theme.of(context).colorScheme.surface,
@@ -255,39 +312,106 @@ class _BottomPanel extends StatelessWidget {
         top: false,
         child: ConstrainedBox(
           constraints: BoxConstraints(maxHeight: maxHeight),
-          child: route == null
-              ? _RouteList(routes: routes, onSelect: onSelect)
-              : _RouteDetail(
-                  route: route,
-                  onBack: () => onSelect(null),
-                  onStopTap: onStopTap,
-                ),
+          child: content,
         ),
       ),
     );
   }
 }
 
-class _RouteList extends StatelessWidget {
-  const _RouteList({required this.routes, required this.onSelect});
+/// A centred line of text in the panel, for loading and error states.
+class _Message extends StatelessWidget {
+  const _Message({
+    required this.text,
+    this.icon,
+    this.action,
+    this.loading = false,
+  });
 
-  final List<TrotroRoute> routes;
-  final ValueChanged<String?> onSelect;
+  final String text;
+  final IconData? icon;
+  final Widget? action;
+  final bool loading;
 
   @override
   Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (loading)
+            const SizedBox.square(
+              dimension: 24,
+              child: CircularProgressIndicator(strokeWidth: 2.5),
+            )
+          else if (icon != null)
+            Icon(icon, size: 28),
+          const SizedBox(height: 12),
+          Text(text, textAlign: TextAlign.center),
+          ?action,
+        ],
+      ),
+    );
+  }
+}
+
+class _RouteList extends StatelessWidget {
+  const _RouteList({
+    required this.snapshot,
+    required this.refreshing,
+    required this.onSelect,
+  });
+
+  final RoutesSnapshot snapshot;
+  final bool refreshing;
+  final ValueChanged<String?> onSelect;
+
+  /// Says when the list isn't fresh from the server, or null when it is.
+  String? get _status => switch (snapshot.source) {
+    RouteSource.live => null,
+    RouteSource.sample => 'Sample routes – not real data',
+    RouteSource.cached =>
+      "Offline – showing routes saved ${snapshot.savedAt == null ? 'earlier' : DateFormat('d MMM, HH:mm').format(snapshot.savedAt!)}",
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final status = _status;
     return ListView(
       shrinkWrap: true,
       padding: const EdgeInsets.symmetric(vertical: 8),
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-          child: Text(
-            'Routes',
-            style: Theme.of(context).textTheme.titleMedium,
+          child: Row(
+            children: [
+              Expanded(child: Text('Routes', style: theme.textTheme.titleMedium)),
+              if (refreshing)
+                const SizedBox.square(
+                  dimension: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+            ],
           ),
         ),
-        for (final r in routes)
+        if (status != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+            child: Text(
+              status,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+        if (snapshot.routes.isEmpty)
+          const Padding(
+            padding: EdgeInsets.all(16),
+            child: Text('No routes yet.'),
+          ),
+        for (final r in snapshot.routes)
           ListTile(
             leading: CircleAvatar(
               radius: 8,

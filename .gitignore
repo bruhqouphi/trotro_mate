@@ -44,5 +44,8 @@ app.*.map.json
 /android/app/profile
 /android/app/release
 
+# Supabase keys for --dart-define-from-file (see config/supabase.example.json)
+/config/supabase.json
+
 # Widget Preview related
 .widget_preview/

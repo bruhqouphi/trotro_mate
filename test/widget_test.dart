@@ -1,8 +1,13 @@
+import 'dart:convert';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:trotro_mate/data/route_repository.dart';
 import 'package:trotro_mate/data/sample_routes.dart';
+import 'package:trotro_mate/data/supabase_routes.dart';
 import 'package:trotro_mate/map/route_geojson.dart';
+import 'package:trotro_mate/models/trotro_route.dart';
 import 'package:trotro_mate/state/route_providers.dart';
 
 void main() {
@@ -49,9 +54,77 @@ void main() {
     });
   });
 
-  test('selecting a route exposes it, clearing it returns null', () {
-    final container = ProviderContainer();
+  group('Supabase rows', () {
+    Map<String, dynamic> row(String id, List<(int, String?)> stops) => {
+      'id': id,
+      'name': 'Route $id',
+      'color_hex': '#123456',
+      'route_stops': [
+        for (final (pos, name) in stops)
+          {
+            'position': pos,
+            'stops': name == null
+                ? null
+                : {'name': name, 'lat': 6, 'lng': -1.5},
+          },
+      ],
+    };
+
+    test('stops are ordered by position, whatever order they arrive in', () {
+      final routes = parseSupabaseRoutes([
+        row('a', [(2, 'C'), (0, 'A'), (1, 'B')]),
+      ]);
+      expect(routes.single.stops.map((s) => s.name), ['A', 'B', 'C']);
+      expect(routes.single.colorHex, '#123456');
+    });
+
+    test('whole-number coordinates are read as doubles', () {
+      final stop = parseSupabaseRoutes([
+        row('a', [(0, 'A'), (1, 'B')]),
+      ]).single.stops.first;
+      expect(stop.lat, 6.0);
+      expect(stop.lng, -1.5);
+    });
+
+    test('routes with fewer than two drawable stops are skipped', () {
+      final routes = parseSupabaseRoutes([
+        row('none', []),
+        row('one', [(0, 'A')]),
+        row('hidden-stop', [(0, 'A'), (1, null)]),
+        row('ok', [(0, 'A'), (1, 'B')]),
+      ]);
+      expect(routes.map((r) => r.id), ['ok']);
+    });
+  });
+
+  test('routes survive the JSON round trip used by the offline cache', () {
+    final original = sampleRoutes.first;
+    final copy = TrotroRoute.fromJson(
+      jsonDecode(jsonEncode(original.toJson())) as Map<String, dynamic>,
+    );
+    expect(copy.id, original.id);
+    expect(copy.name, original.name);
+    expect(copy.colorHex, original.colorHex);
+    expect(
+      copy.stops.map((s) => (s.name, s.lat, s.lng)),
+      original.stops.map((s) => (s.name, s.lat, s.lng)),
+    );
+  });
+
+  test('without Supabase the repository returns the sample routes', () async {
+    final snapshot = await RouteRepository().load();
+    expect(snapshot.source, RouteSource.sample);
+    expect(snapshot.routes, sampleRoutes);
+  });
+
+  test('selecting a route exposes it, clearing it returns null', () async {
+    final container = ProviderContainer(
+      overrides: [
+        routeRepositoryProvider.overrideWithValue(RouteRepository()),
+      ],
+    );
     addTearDown(container.dispose);
+    await container.read(routesProvider.future);
 
     expect(container.read(selectedRouteProvider), isNull);
     container.read(selectedRouteIdProvider.notifier).select('adum-santasi');

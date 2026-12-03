@@ -1,0 +1,62 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:trotro_mate/data/sample_routes.dart';
+import 'package:trotro_mate/map/route_geojson.dart';
+import 'package:trotro_mate/state/route_providers.dart';
+
+void main() {
+  group('route GeoJSON', () {
+    test('one line per route, coordinates in [lng, lat] order', () {
+      final geo = routesToGeoJson(sampleRoutes);
+      final features = geo['features'] as List;
+      expect(features, hasLength(sampleRoutes.length));
+
+      final first = features.first as Map;
+      final coords = (first['geometry'] as Map)['coordinates'] as List;
+      final stop = sampleRoutes.first.stops.first;
+      expect(coords.first, [stop.lng, stop.lat]);
+    });
+
+    test('every stop is a point and the ends are marked as terminals', () {
+      final features = stopsToGeoJson(sampleRoutes)['features'] as List;
+      final total = sampleRoutes.fold<int>(0, (n, r) => n + r.stops.length);
+      expect(features, hasLength(total));
+
+      final route = sampleRoutes.first;
+      final mine = features
+          .cast<Map>()
+          .where((f) => (f['properties'] as Map)['route_id'] == route.id)
+          .map((f) => (f['properties'] as Map)['terminal'])
+          .toList();
+      expect(mine.first, isTrue);
+      expect(mine.last, isTrue);
+      expect(mine.sublist(1, mine.length - 1), everyElement(isFalse));
+    });
+
+    test('feature ids map back to their route', () {
+      expect(routeIdFromFeatureId(routeFeatureId('a-b')), 'a-b');
+      expect(routeIdFromFeatureId(stopFeatureId('a-b', 3)), 'a-b');
+      expect(routeIdFromFeatureId('something-else'), isNull);
+    });
+
+    test('route ids are unique and every route has two or more stops', () {
+      final ids = sampleRoutes.map((r) => r.id).toSet();
+      expect(ids, hasLength(sampleRoutes.length));
+      for (final r in sampleRoutes) {
+        expect(r.stops.length, greaterThanOrEqualTo(2), reason: r.id);
+      }
+    });
+  });
+
+  test('selecting a route exposes it, clearing it returns null', () {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+
+    expect(container.read(selectedRouteProvider), isNull);
+    container.read(selectedRouteIdProvider.notifier).select('adum-santasi');
+    expect(container.read(selectedRouteProvider)?.name, 'Adum – Santasi');
+    container.read(selectedRouteIdProvider.notifier).select(null);
+    expect(container.read(selectedRouteProvider), isNull);
+  });
+}

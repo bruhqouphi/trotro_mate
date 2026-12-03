@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'config.dart';
-import 'screens/route_map_screen.dart';
+import 'screens/home_shell.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -24,7 +24,7 @@ class TrotroMateApp extends StatelessWidget {
     return MaterialApp(
       title: 'Trotro Mate',
       theme: ThemeData(colorScheme: .fromSeed(seedColor: Colors.orange)),
-      home: const RouteMapScreen(),
+      home: const HomeShell(),
     );
   }
 }

@@ -119,9 +119,7 @@ void main() {
 
   test('selecting a route exposes it, clearing it returns null', () async {
     final container = ProviderContainer(
-      overrides: [
-        routeRepositoryProvider.overrideWithValue(RouteRepository()),
-      ],
+      overrides: [routeRepositoryProvider.overrideWithValue(RouteRepository())],
     );
     addTearDown(container.dispose);
     await container.read(routesProvider.future);

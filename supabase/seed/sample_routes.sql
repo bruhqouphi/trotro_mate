@@ -1,7 +1,7 @@
 -- PLACEHOLDER DATA, for testing the app against a fresh database only.
 --
 -- Same three routes as lib/data/sample_routes.dart. Coordinates are
--- estimates and are NOT surveyed. Do not load this into a database that
+-- estimates and are NOT surveyed, and the fares are made up. Do not load this into a database that
 -- holds real routes: delete these rows once real data goes in.
 --
 -- Run once, after the migration, in the Supabase SQL editor.
@@ -44,5 +44,15 @@ from (values
   ('kejetia-tafo',  2, 'Tafo')
 ) as v (route_id, position, stop_name)
 join public.stops s on s.name = v.stop_name;
+
+-- Made-up fares (pesewas), matching lib/data/sample_routes.dart. Needs the
+-- route_fares migration.
+insert into public.route_fares (route_id, from_position, to_position, fare_pesewas) values
+  ('kejetia-knust', 0, 5, 700),
+  ('kejetia-knust', 0, 3, 500),
+  ('kejetia-knust', 3, 5, 400),
+  ('adum-santasi',  0, 2, 600),
+  ('kejetia-tafo',  0, 2, 650),
+  ('kejetia-tafo',  0, 1, 450);
 
 commit;

@@ -6,8 +6,11 @@ add and edit routes from the Supabase dashboard.
 
 ## 1. Create the tables
 
-In your Supabase project, open **SQL Editor**, paste in
-`migrations/20261203120000_create_routes.sql` and run it.
+In your Supabase project, open **SQL Editor** and run each file in
+`migrations/`, oldest first:
+
+1. `20261203120000_create_routes.sql`: routes, stops, route_stops
+2. `20261203140000_create_route_fares.sql`: fares
 
 ## 2. Connect the app
 
@@ -30,6 +33,16 @@ Without it the app shows built-in sample routes and says so.
 
 Use `scripts/add_route_template.sql`: fill in the route, any new stops, and
 the order of stops, then run it in the SQL editor.
+
+## 4. Add fares
+
+Use `scripts/set_fare_template.sql`. A fare belongs to a pair of stops on
+one route and applies in both directions; amounts are in pesewas (GH₵ 7.50
+is `750`). Running it again for the same pair replaces the fare, so update
+`effective_from` when prices change. Pairs with no fare show "Fare not
+recorded" in the app; it never estimates one.
+
+## Sample data
 
 To try the app before real data exists, `seed/sample_routes.sql` loads the
 three placeholder routes. Their coordinates are estimates; delete them once

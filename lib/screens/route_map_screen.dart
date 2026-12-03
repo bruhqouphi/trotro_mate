@@ -233,7 +233,11 @@ class _RouteMapScreenState extends ConsumerState<RouteMapScreen> {
 /// Line style: every route in its colour; once one is selected, it is drawn
 /// thicker and the others fade.
 LineLayerProperties _lineStyle(String? selectedId) {
-  final isSelected = ['==', ['get', 'route_id'], selectedId ?? ''];
+  final isSelected = [
+    '==',
+    ['get', 'route_id'],
+    selectedId ?? '',
+  ];
   return LineLayerProperties(
     lineColor: ['get', 'color'],
     lineJoin: 'round',
@@ -245,11 +249,20 @@ LineLayerProperties _lineStyle(String? selectedId) {
 
 /// Stop style: white dots ringed in the route colour; terminals are larger.
 CircleLayerProperties _stopStyle(String? selectedId) {
-  final isSelected = ['==', ['get', 'route_id'], selectedId ?? ''];
+  final isSelected = [
+    '==',
+    ['get', 'route_id'],
+    selectedId ?? '',
+  ];
   final opacity = selectedId == null ? 1.0 : ['case', isSelected, 1.0, 0.2];
   return CircleLayerProperties(
     circleColor: '#FFFFFF',
-    circleRadius: ['case', ['get', 'terminal'], 7.0, 5.0],
+    circleRadius: [
+      'case',
+      ['get', 'terminal'],
+      7.0,
+      5.0,
+    ],
     circleStrokeColor: ['get', 'color'],
     circleStrokeWidth: 3.0,
     circleOpacity: opacity,
@@ -387,7 +400,9 @@ class _RouteList extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
           child: Row(
             children: [
-              Expanded(child: Text('Routes', style: theme.textTheme.titleMedium)),
+              Expanded(
+                child: Text('Routes', style: theme.textTheme.titleMedium),
+              ),
               if (refreshing)
                 const SizedBox.square(
                   dimension: 16,
